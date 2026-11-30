@@ -48,7 +48,8 @@ df_cotas = df_cotas.sort_values('data_referencia').reset_index(drop = True)
 
 # Filtros
 ativos_disponiveis = df_cotas['ativo'].unique().tolist()
-ativos_default = ['LO1_FIC', 'LSH1_FIC', 'LSH2_FIC', 'CDI', 'IBOV']
+ativos_default = ['LSH1_FIC', 'LSH2_FIC', 'OH1_FIC', 'LSO1_FIC', 'CDI']
+ativos_default = [a for a in ativos_default if a in ativos_disponiveis]  # evita erro do multiselect se algum não existir na base
 data_min = df_cotas['data_referencia'].min().date()
 data_max = df_cotas['data_referencia'].max().date()
 inicio_ano_atual = max(date(data_max.year, 1, 1), data_min)
@@ -311,59 +312,65 @@ df_final_formatada[cols_pl] = df_final_formatada[cols_pl].apply(
 )
 
 
-# Exibir
+# Exibir - tabela única: fundo + benchmark logo abaixo (fonte menor, tom mais claro)
+mapa_bench = {
+    'OBY IBOVESPA ATIVO': ('IBOV', 'Ibovespa'),
+    'OBY LONG SHORT': ('CDI - OBY LONG SHORT', 'CDI'),
+    'OBY LONG SHORT 2X': ('CDI - OBY LONG SHORT 2X', 'CDI'),
+}
+
+linhas, flag_bench = [], []
+for _, row in df_final_formatada.iterrows():
+    linhas.append(row.to_dict())
+    flag_bench.append(False)
+    if row['Fundo'] in mapa_bench:
+        idx_bench, label = mapa_bench[row['Fundo']]
+        b = df_final_formatada_2[df_final_formatada_2['Índice'] == idx_bench]
+        if not b.empty:
+            linha_b = {c: '' for c in df_final_formatada.columns}
+            linha_b['Fundo'] = label
+            for c in percent_cols:
+                linha_b[c] = b.iloc[0][c]
+            linhas.append(linha_b)
+            flag_bench.append(True)
+
+df_tabela = pd.DataFrame(linhas, columns=df_final_formatada.columns).reset_index(drop=True)
+
+ESTILO_BENCH = 'font-size: 0.9em; color: #8c8c8c; border-top: none; padding-top: 2px; padding-bottom: 6px;'
+ESTILO_FUNDO = 'border-bottom: none; padding-bottom: 2px;'
+
+def estilo_linha(row):
+    n = len(row)
+    if flag_bench[row.name]:
+        estilos = [ESTILO_BENCH] * n
+        estilos[0] = ESTILO_BENCH + ' padding-left: 24px;'  # recuo no nome do benchmark
+        return estilos
+    # fundo seguido de benchmark: remove borda inferior para "colar" as duas linhas
+    if row.name + 1 < len(flag_bench) and flag_bench[row.name + 1]:
+        return [ESTILO_FUNDO] * n
+    return [''] * n
+
 def center_align(val):
     return 'text-align: center'
 
-cols_to_center = df_final_formatada.columns[1:]
+cols_to_center = df_tabela.columns[1:]
 
-styled_df = df_final_formatada.style.set_table_styles(
-    [
-        {
-            'selector': 'th',
-            'props': [
-                ('background-color', '#003366'),
-                ('color', 'white'),
-                ('font-weight', 'bold'),
-                ('text-align', 'center')
-            ]
-        },
-        {
-            'selector': 'th.col0',
-            'props': [('width', '200px')]
-        }
-    ]
-).hide(axis='index').map(center_align, subset=cols_to_center)
-
-
-st.markdown(
-    styled_df.to_html(escape=False),
-    unsafe_allow_html=True
+styled_df = (
+    df_tabela.style
+    .set_table_styles([
+        {'selector': 'th',
+         'props': [('background-color', '#003366'), ('color', 'white'),
+                   ('font-weight', 'bold'), ('text-align', 'center')]},
+        {'selector': 'th.col0', 'props': [('width', '200px')]},
+        # sem linhas de grade
+        {'selector': '', 'props': [('border', 'none !important'), ('border-collapse', 'collapse')]},
+        {'selector': 'th, td', 'props': [('border', 'none !important')]},
+        {'selector': 'tr', 'props': [('border', 'none !important')]},
+    ])
+    .hide(axis='index')
+    .map(center_align, subset=cols_to_center)
+    .apply(estilo_linha, axis=1)
 )
 
-# Segundo dataframe
-cols_to_center = df_final_formatada_2.columns[1:]
-
-styled_df = df_final_formatada_2.style.set_table_styles(
-    [
-        {
-            'selector': 'th',
-            'props': [
-                ('background-color', '#003366'),
-                ('color', 'white'),
-                ('font-weight', 'bold'),
-                ('text-align', 'center')
-            ]
-        },
-        {
-            'selector': 'th.col0',
-            'props': [('width', '440px')]
-        }
-    ]
-).hide(axis='index').map(center_align, subset=cols_to_center)
-
-
-st.markdown(
-    styled_df.to_html(escape=False),
-    unsafe_allow_html=True
-)
+st.markdown(styled_df.to_html(escape=False), unsafe_allow_html=True)
+st.caption("Benchmarks: Ibovespa para o OBY IBOVESPA ATIVO; CDI para os fundos Long Short (Início = desde o início de cada fundo).")
