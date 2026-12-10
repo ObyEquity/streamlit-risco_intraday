@@ -122,12 +122,14 @@ df_ng_d1  = load("db_net_gross_delta_1")
 df_st_res = load("db_stress_resumo")
 df_st_exp = load("db_stress_exposicao")
 df_st_op  = load("db_stress_opcoes")
+df_st_pa  = load("db_stress_perf_att")
 
 d_ref     = df_res["data_referencia"].max() if not df_res.empty and "data_referencia" in df_res.columns else str(date.today())
 df_res    = filt(df_res, d_ref); df_ng  = filt(df_ng, d_ref);  df_exp    = filt(df_exp, d_ref)
 df_op     = filt(df_op, d_ref);  df_pa  = filt(df_pa, d_ref);  df_mktcap = filt(df_mktcap, d_ref)
 df_exp_d1 = filt(df_exp_d1, d_ref); df_ng_d1 = filt(df_ng_d1, d_ref)
 df_st_res = filt(df_st_res, d_ref); df_st_exp = filt(df_st_exp, d_ref); df_st_op = filt(df_st_op, d_ref)
+df_st_pa  = filt(df_st_pa, d_ref)
 hora      = df_hora["hora_risco"].iloc[0] if not df_hora.empty else "—"
 
 st.markdown(f'''<div class="hdr"><div><div class="logo">OBY Capital</div><div class="ttl">Risco Intraday</div></div>
@@ -285,6 +287,54 @@ def render_stress(choque, key):
                                "Delta cenário": st.column_config.NumberColumn(format="%.3f"),
                                "Delta atual": st.column_config.NumberColumn(format="%.3f"),
                                **{c: st.column_config.NumberColumn(format="%.2f%%") for c in ["Exp. cenário", "Exp. atual", "Δ Exp."]}})
+
+    # ── Performance attribution do cenário (mesmo formato da aba PERFORMANCE)
+    pa_s = _sel_choque(df_st_pa, choque)
+    pa_s = pa_s[pa_s["fundo"] == fsel] if not pa_s.empty else pa_s
+    if not pa_s.empty:
+        for c in ["contrib_dia", "contrib_dia_cash", "contrib_dia_opcao",
+                  "contrib_dia_base", "delta_contrib_dia", "delta_contrib_dia_cash", "delta_contrib_dia_opcao"]:
+            if c in pa_s.columns:
+                pa_s[c] = pd.to_numeric(pa_s[c], errors="coerce").fillna(0)
+        st.markdown(f"<div class='st'>Performance attribution no cenário — {fsel}</div>", unsafe_allow_html=True)
+        cards = [("Total cenário", pa_s["contrib_dia"].sum()),
+                 ("Δ Total (choque)", pa_s["delta_contrib_dia"].sum()),
+                 ("Δ Cash + Fut", pa_s["delta_contrib_dia_cash"].sum()),
+                 ("Δ Opções", pa_s["delta_contrib_dia_opcao"].sum())]
+        cc = st.columns(len(cards))
+        for cst, (lbl_c, val) in zip(cc, cards):
+            cls = "pos" if val > 0 else "neg"
+            with cst:
+                st.markdown(f'<div class="mc"><div class="ml">{lbl_c}</div><div class="mv {cls}">{pct(val, 3)}</div></div>',
+                            unsafe_allow_html=True)
+
+        p1, p2 = st.columns(2)
+        with p1:
+            st.markdown("<div class='st'>Por papel</div>", unsafe_allow_html=True)
+            tp = (pa_s.groupby(["ativo_par", "subsetor"])
+                  .agg(Total=("contrib_dia", "sum"), Atual=("contrib_dia_base", "sum"),
+                       Delta=("delta_contrib_dia", "sum"), Cash_Fut=("delta_contrib_dia_cash", "sum"),
+                       Opcao=("delta_contrib_dia_opcao", "sum"))
+                  .reset_index().sort_values("Delta"))
+            tp.columns = ["Par", "Setor", "Cenário", "Atual", "Δ Total", "Δ Cash/Fut", "Δ Opção"]
+            if busca:
+                tp = tp[tp["Par"].str.contains(busca.upper(), na=False)]
+            num = ["Cenário", "Atual", "Δ Total", "Δ Cash/Fut", "Δ Opção"]
+            tp[num] = tp[num] * 100
+            st.dataframe(tp.set_index("Par"), use_container_width=True, height=420,
+                column_config={**{c: st.column_config.NumberColumn(format="%.3f%%") for c in num},
+                               "Setor": st.column_config.TextColumn(width="medium")})
+        with p2:
+            st.markdown("<div class='st'>Δ por setor (efeito do choque)</div>", unsafe_allow_html=True)
+            sp = pa_s.groupby("subsetor")["delta_contrib_dia"].sum().reset_index().sort_values("delta_contrib_dia")
+            cp = ["#10B981" if v >= 0 else "#F87171" for v in sp["delta_contrib_dia"]]
+            fp = go.Figure(go.Bar(y=sp["subsetor"], x=sp["delta_contrib_dia"] * 100, orientation="h", marker_color=cp,
+                text=[f"{v*100:.2f}%" for v in sp["delta_contrib_dia"]], textposition="outside",
+                textfont=dict(size=9, color="#94A3B8")))
+            fp.update_layout(**{**PL, "height": 420,
+                "xaxis": dict(gridcolor="#1E293B", ticksuffix="%", zerolinecolor="#334155"),
+                "yaxis": dict(gridcolor="rgba(0,0,0,0)", tickfont=dict(size=10))})
+            st.plotly_chart(fp, use_container_width=True, key=f"pa_set_{key}")
 
 _, col_btn = st.columns([6, 1])
 with col_btn:
