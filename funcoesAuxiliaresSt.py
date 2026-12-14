@@ -20,7 +20,7 @@ IMPORTANTE: se alguma página nova (ou uma existente) passar a precisar de
 um desses métodos, é só copiar de volta do funcoesAuxiliares.py original
 (pasta de scripts do Risco) -- essa cópia não herda nada automaticamente.
 
-Credenciais via st.secrets["supabase"]["url"] / ["key"]:
+Credenciais via supabase_client.py (login do usuario de servico):
 
     [supabase]
     url = "https://xxxxx.supabase.co"
@@ -30,14 +30,12 @@ Credenciais via st.secrets["supabase"]["url"] / ["key"]:
 import datetime
 import pandas as pd
 import streamlit as st
-from supabase import create_client
+from supabase_client import supabase  # cliente autenticado (login + chave publica)
 
 
 class funcoes_auxiliares:
     def __init__(self, delta_dias: int = 0):
-        url = st.secrets["supabase"]["url"]
-        key = st.secrets["supabase"]["key"]
-        self.supabase_client = create_client(url, key)
+        self.supabase_client = supabase
 
         # Mantido por compatibilidade -- historico_de_cotas.py cria
         # `funcoes_auxiliares(-1)` e depois chama pega_data_referencia

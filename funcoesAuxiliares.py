@@ -22,7 +22,7 @@ o perf attribution passe a usar no futuro (ex.: pega_distancia_datas,
 upsert_data etc.), essa cópia precisa ser atualizada também — ela não
 herda automaticamente do original.
 
-Credenciais: lidas via st.secrets["supabase"]["url"] / ["key"] (padrão do
+Credenciais: via supabase_client.py (login do usuario de servico) (padrão do
 Streamlit Cloud), não mais via variável de ambiente. O secrets.toml
 (local, em .streamlit/secrets.toml, ou cadastrado no painel do Streamlit
 Cloud) precisa ter:
@@ -34,7 +34,7 @@ Cloud) precisa ter:
 
 import streamlit as st
 import pandas as pd
-from supabase import create_client
+from supabase_client import supabase  # cliente autenticado (login + chave publica)
 
 
 class funcoes_auxiliares:
@@ -47,9 +47,7 @@ class funcoes_auxiliares:
         __init__ (isso evitava uma busca desnecessária em
         db_feriados_nacionais e a dependência de os.getlogin()).
         """
-        url = st.secrets["supabase"]["url"]
-        key = st.secrets["supabase"]["key"]
-        self.supabase_client = create_client(url, key)
+        self.supabase_client = supabase
 
     def fetch_data_from_supabase(
         self,
