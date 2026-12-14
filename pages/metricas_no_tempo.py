@@ -7,7 +7,7 @@ from supabase_client import supabase  # seu cliente supabase configurado
 @st.cache_data(ttl=60)
 def carregar_dados():
     try:
-        response = supabase.table("risco_db_net_gross_fundos").select("*").execute()
+        response = supabase.schema("risco").table("db_net_gross_fundos").select("data_referencia, fundo, net, gross, exp_ind, beta_ajustado, vol_ex_ante, te_ex_ante, bvar, cvar").execute()
         df = pd.DataFrame(response.data)
         df['data_referencia'] = pd.to_datetime(df['data_referencia'])
         return df

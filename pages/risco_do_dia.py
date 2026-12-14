@@ -7,7 +7,7 @@ from supabase_client import supabase  # seu cliente supabase configurado
 @st.cache_data(ttl=60)
 def carregar_dados():
     try:
-        response = supabase.table("risco_db_net_gross_fundos").select("*").execute()
+        response = supabase.schema("risco").table("db_net_gross_fundos").select("data_referencia, fundo").execute()
         df = pd.DataFrame(response.data)
         df['data_referencia'] = pd.to_datetime(df['data_referencia'])
         df = df.sort_values('data_referencia', ascending=False)
@@ -19,12 +19,51 @@ def carregar_dados():
 dados_filtro = carregar_dados()
 
 
+def _ler_risco(tabela, data, fundo):
+    """Le a tabela de origem no schema risco, filtrada por data e fundo."""
+    response = supabase.schema("risco").table(tabela).select("*")\
+        .eq("data_referencia", str(pd.to_datetime(data).date())).eq("fundo", fundo).execute()
+    return pd.DataFrame(response.data)
+
+
 def carregar_dados_filtro(nome_tabela, data, fundo):
+    """Mesmo resultado das antigas views public.risco_db_*, calculado a partir das tabelas do schema risco."""
     try:
-        response = supabase.table(nome_tabela).select("*")\
-        .eq("data_referencia", data).eq("fundo", fundo).execute()
-        df = pd.DataFrame(response.data)
-        df['data_referencia'] = pd.to_datetime(df['data_referencia'])
+        if nome_tabela == "risco_db_net_gross_fundos":
+            df = _ler_risco("db_net_gross_fundos", data, fundo)
+
+        elif nome_tabela == "risco_db_table_options":
+            df = _ler_risco("db_table_options", data, fundo)
+
+        elif nome_tabela == "risco_db_exposicao_ativos":
+            df = _ler_risco("db_exposicao_ativos", data, fundo)
+            if not df.empty:
+                df = (df.groupby(["data_referencia", "fundo", "subsetor", "ativo_par"], as_index=False, dropna=False)
+                        .agg(exposure=("exposure", "sum"),
+                             exposure_cash=("exposure_cash_net", "sum"),   # a view renomeava cash_net -> cash
+                             exposure_opcao=("exposure_opcao", "sum"),
+                             exposure_net=("exposure_net", "sum"),
+                             beta_ajustado=("beta_ajustado", "sum")))
+
+        elif nome_tabela == "risco_db_exposicao_setorial":
+            df = _ler_risco("db_exposicao_ativos", data, fundo)
+            if not df.empty:
+                df = (df.groupby(["data_referencia", "fundo", "subsetor"], as_index=False, dropna=False)
+                        [["exposure_cash", "exposure_opcao", "exposure", "exposure_cash_net", "exposure_net", "beta_ajustado"]]
+                        .sum())
+
+        elif nome_tabela == "risco_db_pa_master":
+            df = _ler_risco("db_perf_att_master", data, fundo)
+            if not df.empty:
+                df = (df.groupby(["data_referencia", "fundo", "subsetor", "ativo_par"], as_index=False, dropna=False)
+                        [["contrib_dia", "contrib_dia_opcao"]].sum())
+                df[["contrib_dia", "contrib_dia_opcao"]] = df[["contrib_dia", "contrib_dia_opcao"]] * 10000  # em bps, como na view
+
+        else:
+            raise ValueError(f"Tabela desconhecida: {nome_tabela}")
+
+        if not df.empty:
+            df['data_referencia'] = pd.to_datetime(df['data_referencia'])
         return df
     except Exception as e:
         st.error(f"Erro ao buscar dados: {e}")
